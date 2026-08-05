@@ -1,7 +1,6 @@
 #include <Wire.h>
 #include <Adafruit_GFX.h>
 #include <Adafruit_SSD1306.h>
-#include <FluxGarage_RoboEyes.h>
 #include "time.h"
 #include <Adafruit_BMP280.h>
 #include "captive_wifi_manager.h"
@@ -10,6 +9,10 @@
 #include "bitmaps.h"
 #include "FreeSansBold24pt7b.h"
 #include "Petme8x8.h"
+#include <FluxGarage_RoboEyes.h>
+#include "data_storage.h"
+#include "settings_service.h"
+#include "web_content.h"
 
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
@@ -19,17 +22,24 @@
 #define OPENWEATHER_REQUEST_PERIOD_MS 3600000UL
 #define NTP_REQUEST_PERIOD_MS 1800000UL
 #define SENS_BTN_GPIO 3
-const char *ntp_server = "pool.ntp.org";
-const long gmt_offset_sec = 10800;
-const int daylight_offset_sec = 0;
+
+// Драйверы
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
 Adafruit_BMP280 temp_sensor;
 RoboEyes<Adafruit_SSD1306> robo_eyes(display);
-extern const char *connect_page_html;
-captive_wifi::manager wifi_manager("tinyRobot", connect_page_html);
+// Captive portal
+captive_wifi::manager wifi_manager("tinyRobot", web_content::connect_page_html, web_content::style_css);
+// Настройки
+settings::settings_t default_settings = {
+    3, "pool.ntp.org", 53.9, 27.56};
+settings::service settings_service(web_content::settings_page_html, web_content::style_css, &default_settings);
+// Http клиент
 HTTPClient http_client;
-openweather::client weather_client(&http_client, 53.9, 27.56);
+openweather::client weather_client(&http_client, default_settings.latitude, default_settings.longitude);
+// Кнопка
 button btn(SENS_BTN_GPIO, 1);
+TaskHandle_t btn_task_handle;
+
 void get_datetime(char *date_buf, size_t date_size, char *time_buf, size_t time_size)
 {
   tm time_info;
@@ -57,12 +67,13 @@ void draw_text_center(int16_t xcenter, int16_t ycenter, const char *text,
   if (w != nullptr)
     *h = _h;
 }
-void draw_screen_1(void)
+void draw_clock_screen(void)
 {
   char time_buf[6];
   char date_buf[32];
+  static bool is_request_succes = false;
   static uint32_t ntp_request_timer = 0;
-  if (ntp_request_timer == 0 || millis() - ntp_request_timer >= NTP_REQUEST_PERIOD_MS)
+  if (!is_request_succes || millis() - ntp_request_timer >= NTP_REQUEST_PERIOD_MS)
   {
     display.clearDisplay();
     display.setFont(NULL);
@@ -70,7 +81,15 @@ void draw_screen_1(void)
     display.setTextWrap(true);
     display.print("Obtaining current time...");
     display.display();
-    configTime(gmt_offset_sec, daylight_offset_sec, ntp_server);
+    const settings::settings_t* settings = settings_service.get();
+    configTime(settings->gmt_offset_hours * 3600, 0, settings->ntp_url);
+    time_t t = time(nullptr);
+    if (t < 1577836800UL)
+    {
+      is_request_succes = false;
+      return;
+    }
+    is_request_succes = true;
     ntp_request_timer = millis();
   }
   display.clearDisplay();
@@ -84,13 +103,13 @@ void draw_screen_1(void)
   draw_text_center(64, 65, date_buf);
   display.display();
 }
-void draw_screen_2(void)
+void draw_eyes_screen(void)
 {
-  robo_eyes.setPosition(DEFAULT);
-  robo_eyes.setAutoblinker(true, 2, 3);
+  robo_eyes.setAutoblinker(ON, 2, 1);
   robo_eyes.setIdleMode(ON, 2, 2);
+  robo_eyes.update();
 }
-void draw_screen_3(void)
+void draw_weather_screen(void)
 {
   static openweather::forecast forecast = {0, 0, 0, 0, 0, openweather::weather_type::Clear};
   static uint32_t openweather_request_timer = 0;
@@ -105,6 +124,8 @@ void draw_screen_3(void)
     display.print("Obtaining weather forecast...");
     display.display();
     display.clearDisplay();
+    const settings::settings_t* settings = settings_service.get();
+    weather_client.set_location(settings->latitude, settings->longitude);
     openweather::result res = weather_client.get_weather(&forecast);
     is_request_success = res == openweather::result::Ok;
   }
@@ -160,7 +181,7 @@ void draw_screen_3(void)
   display.print("Forecast");
   display.display();
 }
-void draw_screen_4(void)
+void draw_sensor_screen(void)
 {
   char temperature_string[16], pressure_string[16];
   float temp = temp_sensor.readTemperature();
@@ -216,7 +237,22 @@ void wifi_manager_ap_created_handler(const char *ssid, const char *ip)
   display.println(ip);
   display.display();
 }
-void drawing_routine(int current_screen)
+void wifi_event_handler(WiFiEvent_t e)
+{
+  switch (e)
+  {
+  case ARDUINO_EVENT_WIFI_STA_GOT_IP:
+    settings_service.begin();
+    break;
+  case ARDUINO_EVENT_WIFI_STA_DISCONNECTED:
+    settings_service.stop();
+    break;
+  default:
+    break;
+  }
+}
+
+void drawing_routine(const int current_screen)
 {
   static uint32_t drawing_timer = 0;
   static int previous_screen = -1;
@@ -227,21 +263,35 @@ void drawing_routine(int current_screen)
   switch (current_screen)
   {
   case 0:
-    draw_screen_1();
+    draw_clock_screen();
     break;
   case 1:
-    draw_screen_2();
-    robo_eyes.update();
+    draw_eyes_screen();
     break;
   case 2:
-    draw_screen_3();
+    draw_weather_screen();
     break;
   case 3:
-    draw_screen_4();
+    draw_sensor_screen();
     break;
   }
   drawing_timer = millis();
   previous_screen = current_screen;
+}
+
+int current_screen = 0;
+
+void btn_task(void *parameters)
+{
+  while (true)
+  {
+    btn.tick();
+    if (btn.is_clicked())
+    {
+      current_screen = (current_screen + 1) % 4;
+    }
+    vTaskDelay(10 / portTICK_PERIOD_MS);
+  }
 }
 void setup()
 {
@@ -269,6 +319,8 @@ void setup()
   display.setTextColor(1);
   display.println("Starting AP...");
   display.display();
+  data_storage::begin();
+  WiFi.onEvent(wifi_event_handler);
   wifi_manager.add_connection_attempt_handler(wifi_manager_connection_attempt_handler);
   wifi_manager.add_connection_result_handler(wifi_manager_connection_result_handler);
   wifi_manager.add_ap_created_handler(wifi_manager_ap_created_handler);
@@ -277,26 +329,17 @@ void setup()
   btn.set_long_press_handler([]()
                              { wifi_manager.reset(); });
   btn.begin();
+  http_client.setConnectTimeout(3000);
+  xTaskCreate(btn_task, "btn_task", 512, NULL, 1, &btn_task_handle);
 }
 void loop()
 {
-  static int current_screen = 0;
-  static bool btn_pressed_before = false;
-  btn.tick();
   if (!wifi_manager.isConnected())
   {
-    wifi_manager.handle();
+    wifi_manager.tick();
     delay(5);
     return;
   }
-  if (btn.is_clicked())
-  {
-    btn_pressed_before = true;
-    current_screen = (current_screen + 1) % 4;
-  }
-  else
-  {
-    btn_pressed_before = static_cast<bool>(digitalRead(SENS_BTN_GPIO));
-  }
+  settings_service.tick();
   drawing_routine(current_screen);
 }

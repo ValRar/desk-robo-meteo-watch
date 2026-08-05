@@ -5,8 +5,6 @@
 #include <DNSServer.h>
 #include <WebServer.h>
 
-#define VALIDATION_BYTE 0x46
-
 namespace captive_wifi
 {
     typedef void (*connection_attempt_handler)(const char *ssid);
@@ -14,7 +12,6 @@ namespace captive_wifi
     typedef void (*connection_result_handler)(bool connected);
     struct wifi_credentials
     {
-        char validation_byte;
         char ssid[33];
         char password[64];
     };
@@ -22,19 +19,19 @@ namespace captive_wifi
     class manager
     {
     public:
-        // apSSID – имя создаваемой точки доступа
-        // portalHTML – HTML-страница портала (const char*)
-        manager(const char *apSSID, const char *portalHTML);
+        // ap_ssid – имя создаваемой точки доступа
+        // portal_html – HTML-страница портала (const char*)
+        manager(const char *ap_ssid, const char *portal_html, const char *style_css);
 
         // Запускает точку доступа, DNS-сервер и веб-сервер
         void begin();
 
         // Должен вызываться в loop() для обработки запросов
-        void handle();
+        void tick();
 
         // Подключение к заданной Wi‑Fi сети (останавливает AP и сервер при успехе)
         void connect(const char *ssid, const char *password);
-        
+
         // Сброс текущего подключения и запуск точки доступа снова
         void reset();
 
@@ -60,6 +57,7 @@ namespace captive_wifi
         static void erase_wifi_creds();
         const char *_ap_ssid;
         const char *_portal_html;
+        const char *_style_css;
         DNSServer _dns_server;
         WebServer _server;
         bool _connected;
@@ -68,7 +66,7 @@ namespace captive_wifi
         ap_created_handler _ap_created_handler;
         static const unsigned long WIFI_TIMEOUT_MS = 30000UL;
         static const byte DNS_PORT = 53;
-        static const uint32_t EEPROM_ADDRESS = 0;
+        static const uint32_t WIFI_CREDENTIALS_ADDRESS = 0;
     };
 }
 

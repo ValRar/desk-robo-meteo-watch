@@ -49,6 +49,10 @@ namespace openweather
         {
         }
         result get_weather(forecast *forecast);
+        inline void set_location(float latitude, float longitude) {
+            _latitude = latitude;
+            _longitude = longitude;
+        }
     };
 }
 
