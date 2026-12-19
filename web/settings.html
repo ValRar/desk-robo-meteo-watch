@@ -1,0 +1,256 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="stylesheet" href="style.css" />
+    <link
+      rel="stylesheet"
+      type="text/css"
+      href="https://cdn.jsdelivr.net/npm/toastify-js/src/toastify.min.css"
+    />
+    <title>Настройки</title>
+  </head>
+
+  <body>
+    <h1>Настройки</h1>
+    <form id="settings-form">
+      <label for="gmt_offset_hours"
+        >Часовой пояс (сдвиг от Гринвича в часах)</label
+      >
+      <input
+        type="text"
+        id="gmt_offset_hours"
+        inputmode="numeric"
+        pattern="^((-1[0-2])|(\+?1[0-4])|((\+|-)?\d))$"
+        required
+      />
+      <label for="ntp_url">Адрес NTP сервера</label>
+      <input type="text" id="ntp_url" maxlength="127" required />
+      <label for="latitude">Широта</label>
+      <input
+        type="text"
+        id="latitude"
+        pattern="^-?(90(\.0+)?|[1-8]?\d(\.\d+)?)$"
+        required
+      />
+      <label for="longitude">Долгота</label>
+      <input
+        type="text"
+        id="longitude"
+        pattern="^-?(180(\.0+)?|1[0-7]\d(\.\d+)?|[1-9]?\d(\.\d+)?)$"
+        required
+      />
+      <button type="button" id="autodetect">Определить автоматически</button>
+      <label for="openweather_api_key">Ключ API OpenWeather</label>
+      <input type="text" id="openweather_api_key" maxlength="64" />
+      <label class="switch-label">
+        <input type="checkbox" id="sleep_enabled" />
+        <span class="slider"></span>
+        Усыплять при бездействии
+      </label>
+      <div id="sleep_settings" style="display: none">
+        <label for="sleep_timeout_s">Таймаут бездействия, сек</label>
+        <input
+          type="text"
+          id="sleep_timeout_s"
+          inputmode="numeric"
+          pattern="^\d{1,5}$"
+          disabled
+          required
+        />
+        <label class="switch-label">
+          <input type="checkbox" id="night_mode" />
+          <span class="slider"></span>
+          Ночной режим
+        </label>
+        <div id="night_hours" style="display: none">
+          <label for="sleep_start">Сон действует с (час)</label>
+          <input
+            type="number"
+            id="sleep_start"
+            min="0"
+            max="23"
+            disabled
+            required
+          />
+          <label for="sleep_end">до (час)</label>
+          <input
+            type="number"
+            id="sleep_end"
+            min="0"
+            max="23"
+            disabled
+            required
+          />
+        </div>
+      </div>
+      <label for="brightness">Яркость экрана</label>
+      <input type="range" id="brightness" min="16" max="255" />
+      <input type="submit" id="submit-btn" value="Сохранить" />
+    </form>
+    <script
+      type="text/javascript"
+      src="https://cdn.jsdelivr.net/npm/toastify-js"
+    ></script>
+    <script>
+      document.addEventListener("DOMContentLoaded", async () => {
+        const inputs = {
+          gmt_offset_hours: document.getElementById("gmt_offset_hours"),
+          ntp_url: document.getElementById("ntp_url"),
+          latitude: document.getElementById("latitude"),
+          longitude: document.getElementById("longitude"),
+          openweather_api_key: document.getElementById("openweather_api_key"),
+          sleep_enabled: document.getElementById("sleep_enabled"),
+          sleep_settings: document.getElementById("sleep_settings"),
+          sleep_timeout_s: document.getElementById("sleep_timeout_s"),
+          sleep_start: document.getElementById("sleep_start"),
+          sleep_end: document.getElementById("sleep_end"),
+          night_mode: document.getElementById("night_mode"),
+          night_hours: document.getElementById("night_hours"),
+          brightness: document.getElementById("brightness"),
+          autodetect: document.getElementById("autodetect"),
+          form: document.getElementById("settings-form"),
+        };
+        const readSettings = async () => {
+          try {
+            const req = fetch("/read", { method: "GET" });
+            const res = await req;
+            const json = await res.json();
+            return json;
+          } catch (e) {
+            console.log(e);
+            return null;
+          }
+        };
+        const syncSleepFields = () => {
+          const sleepOn = inputs.sleep_enabled.checked;
+          const nightOn = sleepOn && inputs.night_mode.checked;
+          inputs.sleep_settings.style.display = sleepOn ? "" : "none";
+          inputs.night_hours.style.display = nightOn ? "" : "none";
+          inputs.sleep_timeout_s.disabled = !sleepOn;
+          inputs.sleep_start.disabled = !nightOn;
+          inputs.sleep_end.disabled = !nightOn;
+        };
+        inputs.sleep_enabled.addEventListener("change", syncSleepFields);
+        inputs.night_mode.addEventListener("change", syncSleepFields);
+        const synchronizeForm = async () => {
+          const data = await readSettings();
+          if (!data) return;
+          inputs.gmt_offset_hours.value = data.gmt_offset_hours;
+          inputs.ntp_url.value = data.ntp_url;
+          inputs.latitude.value = data.latitude;
+          inputs.longitude.value = data.longitude;
+          inputs.openweather_api_key.value = data.openweather_api_key;
+          inputs.sleep_enabled.checked = data.sleep_timeout_s > 0;
+          inputs.sleep_timeout_s.value = data.sleep_timeout_s > 0 ? data.sleep_timeout_s : 60;
+          inputs.night_mode.checked = data.night_mode;
+          inputs.sleep_start.value = data.sleep_start_hour;
+          inputs.sleep_end.value = data.sleep_end_hour;
+          inputs.brightness.value = data.brightness;
+          syncSleepFields();
+        };
+        const notify = (text, background) => {
+          Toastify({
+            text: text,
+            duration: 2000,
+            gravity: "top",
+            position: "right",
+            stopOnFocus: true,
+            style: {
+              background: background,
+              borderRadius: "1rem",
+            },
+          }).showToast();
+        };
+        const getBrowserPosition = () => new Promise((resolve, reject) => {
+          if (!navigator.geolocation) {
+            reject(new Error("geolocation is not available"));
+            return;
+          }
+          navigator.geolocation.getCurrentPosition(
+            (pos) => resolve(pos.coords),
+            (err) => reject(err),
+            { timeout: 10000 }
+          );
+        });
+        const getPositionByIp = async () => {
+          const res = await fetch("http://ip-api.com/json/?fields=status,lat,lon,offset");
+          const geo = await res.json();
+          if (geo.status !== "success") {
+            throw new Error("ip-api status: " + geo.status);
+          }
+          return { latitude: geo.lat, longitude: geo.lon, offsetHours: geo.offset / 3600 };
+        };
+        const autodetect = async () => {
+          inputs.autodetect.disabled = true;
+          try {
+            let location;
+            try {
+              const coords = await getBrowserPosition();
+              location = {
+                latitude: coords.latitude,
+                longitude: coords.longitude,
+                offsetHours: -new Date().getTimezoneOffset() / 60,
+              };
+            } catch (e) {
+              console.log(e);
+              location = await getPositionByIp();
+            }
+            inputs.latitude.value = Number(location.latitude.toFixed(4));
+            inputs.longitude.value = Number(location.longitude.toFixed(4));
+            inputs.gmt_offset_hours.value = Math.round(location.offsetHours);
+            notify("Местоположение определено", "#006edb");
+          } catch (e) {
+            console.log(e);
+            notify("Не удалось определить местоположение", "#8a2a2a");
+          } finally {
+            inputs.autodetect.disabled = false;
+          }
+        };
+        inputs.autodetect.addEventListener("click", autodetect);
+        await synchronizeForm();
+        inputs.form.addEventListener("submit", async (e) => {
+          e.preventDefault();
+          const payload = JSON.stringify({
+            gmt_offset_hours: parseInt(inputs.gmt_offset_hours.value),
+            ntp_url: inputs.ntp_url.value,
+            latitude: parseFloat(inputs.latitude.value),
+            longitude: parseFloat(inputs.longitude.value),
+            openweather_api_key: inputs.openweather_api_key.value,
+            sleep_timeout_s: inputs.sleep_enabled.checked ? parseInt(inputs.sleep_timeout_s.value) : 0,
+            night_mode: inputs.night_mode.checked,
+            sleep_start_hour: parseInt(inputs.sleep_start.value),
+            sleep_end_hour: parseInt(inputs.sleep_end.value),
+            brightness: parseInt(inputs.brightness.value),
+          });
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 5000);
+          try {
+            const res = await fetch("/save", {
+              method: "POST",
+              body: payload,
+              signal: controller.signal,
+            });
+            if (res.status != 204) {
+              throw new Error("save status: " + res.status);
+            }
+            notify("Настройки сохранены!", "#006edb");
+          } catch (e) {
+            console.log(e);
+            notify(
+              e.name === "AbortError"
+                ? "Устройство не ответило, настройки не сохранены"
+                : "Не удалось сохранить настройки",
+              "#8a2a2a"
+            );
+            return;
+          } finally {
+            clearTimeout(timer);
+          }
+          await synchronizeForm();
+        });
+      });
+    </script>
+  </body>
+</html>

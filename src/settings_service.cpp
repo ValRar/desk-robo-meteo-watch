@@ -7,10 +7,15 @@
 using namespace settings;
 
 service::service(const char *settings_page, const char *style_css, const settings_t *initial_settings) : _settings_page(settings_page), _style_css(style_css),
-                                                                                                         _server(), _settings(),
+                                                                                                         _server(), _settings(), _openweather_api_key(), _sleep_timeout(), _brightness(), _sleep_schedule(), _night_mode(),
                                                                                                          _settings_change_handler(nullptr)
 {
     memcpy(&_settings, initial_settings, sizeof(settings_t));
+    _sleep_timeout.seconds = SLEEP_TIMEOUT_DEFAULT_S;
+    _brightness.value = BRIGHTNESS_DEFAULT;
+    _sleep_schedule.start_hour = SLEEP_SCHEDULE_START_DEFAULT_H;
+    _sleep_schedule.end_hour = SLEEP_SCHEDULE_END_DEFAULT_H;
+    _night_mode.enabled = NIGHT_MODE_DEFAULT;
 }
 service::~service()
 {
@@ -18,6 +23,12 @@ service::~service()
 void service::begin()
 {
     data_storage::read(SETTINGS_ADDRESS, &_settings);
+    data_storage::read(OPENWEATHER_API_KEY_ADDRESS, &_openweather_api_key);
+    data_storage::read(SLEEP_TIMEOUT_ADDRESS, &_sleep_timeout);
+    data_storage::read(BRIGHTNESS_ADDRESS, &_brightness);
+    data_storage::read(SLEEP_SCHEDULE_ADDRESS, &_sleep_schedule);
+    data_storage::read(NIGHT_MODE_ADDRESS, &_night_mode);
+    _openweather_api_key.value[sizeof(_openweather_api_key.value) - 1] = '\0';
     MDNS.begin("tinyrobot");
     MDNS.addService("_http", "_tcp", 80);
     _server.on("/", [this]()
@@ -81,6 +92,21 @@ void service::_save_request_handler()
     _settings.latitude = doc["latitude"];
     _settings.longitude = doc["longitude"];
     data_storage::write(SETTINGS_ADDRESS, &_settings);
+    strlcpy(_openweather_api_key.value, doc["openweather_api_key"] | "", sizeof(_openweather_api_key.value));
+    data_storage::write(OPENWEATHER_API_KEY_ADDRESS, &_openweather_api_key);
+    int32_t sleep_timeout_s = doc["sleep_timeout_s"] | SLEEP_TIMEOUT_DEFAULT_S;
+    _sleep_timeout.seconds = constrain(sleep_timeout_s, 0, SLEEP_TIMEOUT_MAX_S);
+    data_storage::write(SLEEP_TIMEOUT_ADDRESS, &_sleep_timeout);
+    int32_t brightness = doc["brightness"] | BRIGHTNESS_DEFAULT;
+    _brightness.value = constrain(brightness, BRIGHTNESS_MIN, 255);
+    data_storage::write(BRIGHTNESS_ADDRESS, &_brightness);
+    int32_t start_hour = doc["sleep_start_hour"] | SLEEP_SCHEDULE_START_DEFAULT_H;
+    int32_t end_hour = doc["sleep_end_hour"] | SLEEP_SCHEDULE_END_DEFAULT_H;
+    _sleep_schedule.start_hour = constrain(start_hour, 0, 23);
+    _sleep_schedule.end_hour = constrain(end_hour, 0, 23);
+    data_storage::write(SLEEP_SCHEDULE_ADDRESS, &_sleep_schedule);
+    _night_mode.enabled = (doc["night_mode"] | NIGHT_MODE_DEFAULT) ? 1 : 0;
+    data_storage::write(NIGHT_MODE_ADDRESS, &_night_mode);
     if (_settings_change_handler != nullptr)
         _settings_change_handler(&_settings);
 }
@@ -97,6 +123,12 @@ void service::_read_request_handler()
     doc["ntp_url"] = _settings.ntp_url;
     doc["latitude"] = _settings.latitude;
     doc["longitude"] = _settings.longitude;
+    doc["openweather_api_key"] = _openweather_api_key.value;
+    doc["sleep_timeout_s"] = _sleep_timeout.seconds;
+    doc["brightness"] = _brightness.value;
+    doc["sleep_start_hour"] = _sleep_schedule.start_hour;
+    doc["sleep_end_hour"] = _sleep_schedule.end_hour;
+    doc["night_mode"] = _night_mode.enabled != 0;
     serializeJson(doc, payload_buf);
     _server.send(200, "application/json", payload_buf);
 }

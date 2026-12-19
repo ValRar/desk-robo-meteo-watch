@@ -13,6 +13,7 @@
 #include "data_storage.h"
 #include "settings_service.h"
 #include "web_content.h"
+#include <esp_sleep.h>
 
 #define SCREEN_WIDTH 128
 #define SCREEN_HEIGHT 64
@@ -22,6 +23,7 @@
 #define OPENWEATHER_REQUEST_PERIOD_MS 3600000UL
 #define NTP_REQUEST_PERIOD_MS 1800000UL
 #define SENS_BTN_GPIO 3
+#define SETTINGS_SESSION_EXTRA_MS 60000UL
 
 // Драйверы
 Adafruit_SSD1306 display(SCREEN_WIDTH, SCREEN_HEIGHT, &Wire, OLED_RESET);
@@ -126,6 +128,7 @@ void draw_weather_screen(void)
     display.clearDisplay();
     const settings::settings_t* settings = settings_service.get();
     weather_client.set_location(settings->latitude, settings->longitude);
+    weather_client.set_api_key(settings_service.get_openweather_api_key());
     openweather::result res = weather_client.get_weather(&forecast);
     is_request_success = res == openweather::result::Ok;
   }
@@ -280,12 +283,17 @@ void drawing_routine(const int current_screen)
 }
 
 int current_screen = 0;
+volatile uint32_t last_activity_ms = 0;
 
 void btn_task(void *parameters)
 {
   while (true)
   {
     btn.tick();
+    if (btn.get_current_state())
+    {
+      last_activity_ms = millis();
+    }
     if (btn.is_clicked())
     {
       current_screen = (current_screen + 1) % 4;
@@ -332,14 +340,65 @@ void setup()
   http_client.setConnectTimeout(3000);
   xTaskCreate(btn_task, "btn_task", 512, NULL, 1, &btn_task_handle);
 }
+void enter_deep_sleep(void)
+{
+  if (esp_sleep_enable_gpio_wakeup_on_hp_periph_powerdown(1ULL << SENS_BTN_GPIO, ESP_GPIO_WAKEUP_GPIO_HIGH) != ESP_OK)
+    return;
+  display.ssd1306_command(SSD1306_DISPLAYOFF);
+  esp_deep_sleep_start();
+}
+bool is_sleep_schedule_active(void)
+{
+  if (!settings_service.get_night_mode_enabled())
+    return true;
+  time_t now = time(nullptr);
+  if (now < 1577836800UL)
+    return false;
+  tm time_info;
+  localtime_r(&now, &time_info);
+  int start = settings_service.get_sleep_start_hour();
+  int end = settings_service.get_sleep_end_hour();
+  int hour = time_info.tm_hour;
+  if (start == end)
+    return true;
+  if (start < end)
+    return hour >= start && hour < end;
+  return hour >= start || hour < end;
+}
 void loop()
 {
+  static int16_t applied_brightness = -1;
+  uint8_t brightness = settings_service.get_brightness();
+  if (brightness != applied_brightness)
+  {
+    display.ssd1306_command(SSD1306_SETCONTRAST);
+    display.ssd1306_command(brightness);
+    applied_brightness = brightness;
+  }
   if (!wifi_manager.isConnected())
   {
+    last_activity_ms = millis();
     wifi_manager.tick();
     delay(5);
     return;
   }
+  static uint32_t sleep_extra_ms = 0;
+  static bool settings_connected = false;
   settings_service.tick();
+  bool connected = settings_service.has_active_connection();
+  if (connected && !settings_connected)
+  {
+    sleep_extra_ms += SETTINGS_SESSION_EXTRA_MS;
+  }
+  settings_connected = connected;
+  if (connected)
+  {
+    last_activity_ms = millis();
+  }
+  uint32_t sleep_timeout_s = settings_service.get_sleep_timeout_s();
+  if (sleep_timeout_s > 0 && is_sleep_schedule_active() && millis() - last_activity_ms >= sleep_timeout_s * 1000UL + sleep_extra_ms)
+  {
+    enter_deep_sleep();
+  }
   drawing_routine(current_screen);
 }

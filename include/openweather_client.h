@@ -2,7 +2,6 @@
 #define OPENWEATHER_CLINT_H
 
 #include <HTTPClient.h>
-#include "secrets.h"
 
 #define OPENWEATHER_REQUEST_TEMPLATE "http://api.openweathermap.org/data/2.5/weather?lat=%f&lon=%f&appid=%s"
 #define KELVIN_ZERO 273.15
@@ -38,6 +37,7 @@ namespace openweather
     private:
         HTTPClient *_http_client;
         float _latitude, _longitude;
+        String _api_key;
         result _makeRequest();
         result _parseRequest(forecast *forecast);
 
@@ -52,6 +52,9 @@ namespace openweather
         inline void set_location(float latitude, float longitude) {
             _latitude = latitude;
             _longitude = longitude;
+        }
+        inline void set_api_key(const char *api_key) {
+            _api_key = api_key;
         }
     };
 }

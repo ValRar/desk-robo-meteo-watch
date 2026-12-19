@@ -1,0 +1,142 @@
+* {
+  box-sizing: border-box;
+}
+
+html {
+  height: 100%;
+  width: 100%;
+}
+
+h1 {
+  font-size: 3rem;
+  text-align: center;
+}
+body {
+  width: 100%;
+  height: 100%;
+  background-color: #191a1b;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  margin: 0;
+  color: white;
+  font-family: monospace;
+  padding: 0.5rem;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+label {
+  font-size: 1.2rem;
+  margin-top: 0.5rem;
+}
+input {
+  width: 100%;
+  display: block;
+  margin: 0.5rem;
+  padding: 0.4rem 1.2rem;
+  font-size: 2rem;
+  background-color: #36383b;
+  border-radius: 9999px;
+  border: 0px;
+  color: white;
+}
+
+input:focus {
+  outline: none;
+}
+
+input[type="submit"] {
+  background-color: #006edb;
+  cursor: pointer;
+}
+
+input[type="submit"]:active {
+  background-color: #00458a;
+}
+
+.switch-label {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+  cursor: pointer;
+  user-select: none;
+}
+input[type="checkbox"] {
+  position: absolute;
+  width: 0;
+  height: 0;
+  margin: 0;
+  padding: 0;
+  opacity: 0;
+}
+.slider {
+  position: relative;
+  flex-shrink: 0;
+  width: 3.2rem;
+  height: 1.8rem;
+  border-radius: 9999px;
+  background-color: #36383b;
+  transition: background-color 0.2s;
+}
+.slider::after {
+  content: "";
+  position: absolute;
+  top: 0.2rem;
+  left: 0.2rem;
+  width: 1.4rem;
+  height: 1.4rem;
+  border-radius: 50%;
+  background-color: white;
+  transition: transform 0.2s;
+}
+input[type="checkbox"]:checked + .slider {
+  background-color: #006edb;
+}
+input[type="checkbox"]:checked + .slider::after {
+  transform: translateX(1.4rem);
+}
+input[type="checkbox"]:focus-visible + .slider {
+  outline: 2px solid #006edb;
+  outline-offset: 2px;
+}
+
+button {
+  margin: 0.5rem;
+  padding: 0.4rem 1.2rem;
+  font-family: monospace;
+  font-size: 1.2rem;
+  color: white;
+  background-color: #36383b;
+  border: 0px;
+  border-radius: 9999px;
+  cursor: pointer;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+input[type="range"] {
+  height: 2rem;
+  padding: 0;
+  background-color: transparent;
+  accent-color: #006edb;
+  cursor: pointer;
+}
+
+@media (max-width: 370px) {
+  input {
+    font-size: 1rem;
+  }
+
+  h1 {
+    font-size: 2rem;
+  }
+}
